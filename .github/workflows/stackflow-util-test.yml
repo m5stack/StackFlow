@@ -1,0 +1,70 @@
+name: StackFlowUtil Tests
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'ext_components/StackFlow/stackflow/**'
+      - '.github/workflows/stackflow-util-test.yml'
+  pull_request:
+    paths:
+      - 'ext_components/StackFlow/stackflow/**'
+      - '.github/workflows/stackflow-util-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-test:
+    name: Host tests (ASan + UBSan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run StackFlowUtil tests
+        run: make -C ext_components/StackFlow/stackflow/tests test
+
+      - name: Build and run tests without sanitizers
+        run: |
+          make -C ext_components/StackFlow/stackflow/tests clean
+          make -C ext_components/StackFlow/stackflow/tests \
+            CXXFLAGS='-std=gnu++17 -O2 -DNDEBUG' test
+
+  arm64-test:
+    name: ARM64 cross compile + qemu tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 cross compiler and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-aarch64-linux-gnu qemu-user
+
+      - name: Cross-compile StackFlowUtil
+        run: |
+          aarch64-linux-gnu-g++ -std=gnu++17 -O2 -c \
+            -I ext_components/StackFlow/stackflow \
+            ext_components/StackFlow/stackflow/StackFlowUtil.cpp \
+            -o /tmp/StackFlowUtil_arm64.o
+
+      - name: Run tests under qemu
+        run: |
+          aarch64-linux-gnu-g++ -std=gnu++17 -O1 \
+            -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            -I ext_components/StackFlow/stackflow \
+            ext_components/StackFlow/stackflow/StackFlowUtil.cpp \
+            ext_components/StackFlow/stackflow/tests/StackFlowUtil_test.cpp \
+            -lpthread -o /tmp/StackFlowUtil_test_arm64
+          qemu-aarch64 -L /usr/aarch64-linux-gnu /tmp/StackFlowUtil_test_arm64
