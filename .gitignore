@@ -3,3 +3,5 @@ projects/core135_llm_product_test_ui
 projects/imx678_test
 projects/test_*
 .vscode/launch.json
+projects/llm_framework/main_llm_provider
+projects/llm_framework/main_agent
