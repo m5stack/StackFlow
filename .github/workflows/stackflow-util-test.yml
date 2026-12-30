@@ -23,24 +23,32 @@ concurrency:
 
 jobs:
   host-test:
-    name: Host tests (ASan + UBSan)
+    name: x86_64 build + tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Run StackFlowUtil tests
+      - name: Build tests (ASan + UBSan)
+        run: make -C ext_components/StackFlow/stackflow/tests all
+
+      - name: Run tests (ASan + UBSan)
         run: make -C ext_components/StackFlow/stackflow/tests test
 
-      - name: Build and run tests without sanitizers
+      - name: Build tests without sanitizers (-O2)
         run: |
           make -C ext_components/StackFlow/stackflow/tests clean
+          make -C ext_components/StackFlow/stackflow/tests \
+            CXXFLAGS='-std=gnu++17 -O2 -DNDEBUG' all
+
+      - name: Run tests without sanitizers (-O2)
+        run: |
           make -C ext_components/StackFlow/stackflow/tests \
             CXXFLAGS='-std=gnu++17 -O2 -DNDEBUG' test
 
   arm64-test:
-    name: ARM64 cross compile + qemu tests
+    name: ARM64 cross build + qemu tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,8 +66,9 @@ jobs:
             -I ext_components/StackFlow/stackflow \
             ext_components/StackFlow/stackflow/StackFlowUtil.cpp \
             -o /tmp/StackFlowUtil_arm64.o
+          ls -l /tmp/StackFlowUtil_arm64.o
 
-      - name: Run tests under qemu
+      - name: Build tests (ARM64)
         run: |
           aarch64-linux-gnu-g++ -std=gnu++17 -O1 \
             -ffunction-sections -fdata-sections -Wl,--gc-sections \
@@ -67,4 +76,7 @@ jobs:
             ext_components/StackFlow/stackflow/StackFlowUtil.cpp \
             ext_components/StackFlow/stackflow/tests/StackFlowUtil_test.cpp \
             -lpthread -o /tmp/StackFlowUtil_test_arm64
+
+      - name: Run tests under qemu
+        run: |
           qemu-aarch64 -L /usr/aarch64-linux-gnu /tmp/StackFlowUtil_test_arm64

@@ -1,0 +1,75 @@
+name: Build llm_framework
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'projects/llm_framework/**'
+      - 'ext_components/**'
+      - 'SDK'
+      - '.github/workflows/llm-framework-build.yml'
+  pull_request:
+    paths:
+      - 'projects/llm_framework/**'
+      - 'ext_components/**'
+      - 'SDK'
+      - '.github/workflows/llm-framework-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build llm_framework (SCons)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      # llm_framework 发布编译会下载工具链、static_lib、python venv 等约数 GB 内容，
+      # 先释放 runner 上不需要的预装组件，避免 hosted runner 磁盘不足。
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/chromium /opt/microsoft /opt/az \
+            /opt/google /usr/lib/jvm /usr/share/swift /usr/share/miniconda
+          sudo apt-get clean
+          df -h /
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Python build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-venv
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install parse scons requests kconfiglib
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install ARM64 cross toolchain
+        run: |
+          curl -fL --retry 3 -o /tmp/gcc-arm-10.3.tar.gz \
+            "https://m5stack.oss-cn-shenzhen.aliyuncs.com/resource/linux/llm/gcc-arm-10.3-2021.07-x86_64-aarch64-none-linux-gnu.tar.gz"
+          sudo tar zxf /tmp/gcc-arm-10.3.tar.gz -C /opt
+          rm -f /tmp/gcc-arm-10.3.tar.gz
+          /opt/gcc-arm-10.3-2021.07-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-g++ --version
+
+      - name: Build llm_framework
+        working-directory: projects/llm_framework
+        env:
+          CONFIG_REPO_AUTOMATION: y
+        run: scons -j"$(nproc)"
+
+      - name: Show build results
+        run: |
+          ls -lh projects/llm_framework/dist
+          echo "compiled object files: $(find projects/llm_framework/build -name '*.o' | wc -l)"
+          du -sh projects/llm_framework/build projects/llm_framework/dist
