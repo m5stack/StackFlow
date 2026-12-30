@@ -88,3 +88,26 @@ jobs:
           ls -lh projects/llm_framework/dist
           echo "compiled object files: $(find projects/llm_framework/build -name '*.o' | wc -l)"
           du -sh projects/llm_framework/build projects/llm_framework/dist
+
+      - name: Package dist
+        run: |
+          short_sha="${GITHUB_SHA:0:7}"
+          mkdir -p artifact
+          tar -czf "artifact/llm_framework-dist-${short_sha}.tar.gz" -C projects/llm_framework dist
+          (cd artifact && sha256sum "llm_framework-dist-${short_sha}.tar.gz" > "llm_framework-dist-${short_sha}.tar.gz.sha256")
+          ls -lh artifact
+          cat artifact/*.sha256
+          {
+            echo "### llm_framework dist"
+            echo '```text'
+            cat artifact/*.sha256
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm_framework-dist
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 30
